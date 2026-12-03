@@ -23,7 +23,7 @@ import sys
 from typing import Optional
 
 from PySide6.QtCore import QThread, QTimer, Signal
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from voxa.audio.audio_processor import TranscriptionResult, WhisperEngine
 from voxa.audio.microphone import get_default_microphone, get_microphones
@@ -34,6 +34,8 @@ from voxa.core.shortcut_manager import ShortcutManager, create_shortcut_manager
 from voxa.core.state_manager import StateManager, VoxaState
 from voxa.ui.main_screen import MainScreen
 from voxa.ui.main_window import VoxaMainWindow
+from voxa.ui.whatsapp_dialog import WhatsAppPreviewDialog
+from voxa.whatsapp.launcher import WhatsAppLauncher
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +83,7 @@ class VoxaApplication:
         self._recorder = AudioRecorder(device=self._settings.get("audio_device"))
         self._engine: Optional[WhisperEngine] = None
         self._worker: Optional[TranscriptionWorker] = None
+        self._whatsapp = WhatsAppLauncher()
 
         self._window: Optional[VoxaMainWindow] = None
         self._screen: Optional[MainScreen] = None
@@ -113,6 +116,7 @@ class VoxaApplication:
         self._screen.editor.text_copied.connect(
             lambda: self._window.update_status("Transcription copied to clipboard")
         )
+        self._screen.editor.whatsapp_requested.connect(self._open_whatsapp)
 
         # State -> UI
         self._state.add_observer(self._on_state_change)
@@ -387,6 +391,109 @@ class VoxaApplication:
         )
 
     # ------------------------------------------------------------------
+    # WhatsApp hand-off
+    # ------------------------------------------------------------------
+
+    def _open_whatsapp(self, text: str) -> None:
+        """Ask for approval, then prefill WhatsApp — never send.
+
+        The user always presses Send inside WhatsApp.  If the desktop app
+        and the browser both fail, the text is copied to the clipboard and
+        the draft stays editable.
+        """
+        if self._window is None or self._screen is None:
+            return
+
+        text = (text or "").strip()
+        if not text:
+            self._window.update_status("There is no text to send")
+            return
+
+        state = self._state.current_state
+        if state not in (
+            VoxaState.DRAFT_READY,
+            VoxaState.EDITING,
+            VoxaState.WHATSAPP_READY,
+        ):
+            self._window.update_status(
+                "Record and review a transcription before opening WhatsApp"
+            )
+            return
+
+        if state != VoxaState.DRAFT_READY:
+            self._state.transition_to(VoxaState.DRAFT_READY)
+
+        if not self._state.transition_to(VoxaState.RECIPIENT_SELECTED):
+            self._window.update_status("Cannot prepare WhatsApp right now")
+            return
+
+        self._state.transition_to(VoxaState.PREVIEW)
+
+        dialog = WhatsAppPreviewDialog(
+            text,
+            prefer_desktop=bool(self._settings.get("whatsapp_prefer_desktop", True)),
+            parent=self._window,
+        )
+
+        if dialog.exec() != QDialog.Accepted:
+            self._state.transition_to(VoxaState.DRAFT_READY)
+            self._window.update_status("WhatsApp cancelled — the draft was kept")
+            return
+
+        preference = dialog.prefer_desktop()
+        if preference != self._settings.get("whatsapp_prefer_desktop"):
+            self._settings["whatsapp_prefer_desktop"] = preference
+            try:
+                save_settings(self._settings)
+            except Exception:
+                pass
+
+        if dialog.copy_only():
+            QApplication.clipboard().setText(text)
+            self._state.transition_to(VoxaState.DRAFT_READY)
+            self._window.update_status(
+                "Copied — paste it into a chat in WhatsApp yourself"
+            )
+            return
+
+        if not self._state.transition_to(VoxaState.APPROVED):
+            logger.warning("Could not transition to APPROVED for WhatsApp hand-off")
+
+        result = self._whatsapp.open(
+            text,
+            dialog.phone() or None,
+            prefer_desktop=preference,
+        )
+
+        if result.success:
+            self._state.transition_to(VoxaState.WHATSAPP_READY)
+            target = (
+                "WhatsApp Desktop"
+                if result.method == "desktop"
+                else "WhatsApp Web"
+            )
+            self._window.update_status(
+                f"Opened {target} — press Send there when you are ready"
+            )
+            logger.info("WhatsApp hand-off opened via %s", result.method)
+            return
+
+        # Failure: keep the draft and offer the clipboard as a fallback.
+        self._state.transition_to(VoxaState.DRAFT_READY)
+        QApplication.clipboard().setText(text)
+        logger.warning("WhatsApp hand-off failed: %s", result.error)
+        self._window.update_status(
+            "Could not open WhatsApp — the text was copied to the clipboard"
+        )
+        QMessageBox.warning(
+            self._window,
+            "Could not open WhatsApp",
+            f"VOXA could not open WhatsApp.\n\n{result.error}\n\n"
+            "Your text has been copied to the clipboard, so you can paste "
+            "it into a chat yourself.",
+        )
+
+    # ------------------------------------------------------------------
     # State -> UI
     # ------------------------------------------------------------------
 
@@ -401,6 +508,12 @@ class VoxaApplication:
             VoxaState.DRAFT_READY: "Transcription ready — review and edit",
             VoxaState.EDITING: "Editing transcription",
             VoxaState.ERROR: "Error — press Ctrl+Shift+V to try again",
+            VoxaState.RECIPIENT_SELECTED: "Choose the recipient in the approval dialog",
+            VoxaState.PREVIEW: "Review the message before opening WhatsApp",
+            VoxaState.APPROVED: "Opening WhatsApp…",
+            VoxaState.WHATSAPP_READY: "WhatsApp opened — press Send there",
+            VoxaState.SENT: "Message sent",
+            VoxaState.CANCELLED: "Cancelled — the draft was kept",
         }
         if new_state in messages and self._window is not None:
             self._window.update_status(messages[new_state])
