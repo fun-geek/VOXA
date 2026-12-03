@@ -194,6 +194,13 @@ class MainScreen(QWidget):
             )
             self.record_btn.setText("●  Record again   (Ctrl+Shift+V)")
             self.record_btn.setEnabled(True)
+        elif state == VoxaState.WHATSAPP_READY:
+            self.state_label.setStyleSheet(
+                "font-size: 13px; font-weight: 600; color: #8fbc8f; "
+                "padding: 4px 10px; background-color: #203a20; border-radius: 10px;"
+            )
+            self.record_btn.setText("●  New recording   (Ctrl+Shift+V)")
+            self.record_btn.setEnabled(True)
         else:  # IDLE and everything else
             self.state_label.setStyleSheet(
                 "font-size: 13px; font-weight: 600; color: #88c0d0; "
