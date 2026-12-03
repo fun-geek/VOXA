@@ -20,12 +20,19 @@ import atexit
 import logging
 import signal
 import sys
+import time
 from typing import Optional
+
+import numpy as np
 
 from PySide6.QtCore import QThread, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
-from voxa.audio.audio_processor import TranscriptionResult, WhisperEngine
+from voxa.audio.audio_processor import (
+    TranscriptionResult,
+    WhisperEngine,
+    select_model,
+)
 from voxa.audio.microphone import get_default_microphone, get_microphones
 from voxa.audio.recorder import AudioRecorder
 from voxa.config.security_config import get_temp_dir
@@ -74,6 +81,26 @@ class TranscriptionWorker(QThread):
         self.completed.emit(result)
 
 
+class ModelWarmupWorker(QThread):
+    """Load the Whisper model in the background so the first use is fast."""
+
+    ready = Signal(bool)
+
+    def __init__(self, engine: WhisperEngine, parent=None) -> None:
+        super().__init__(parent)
+        self._engine = engine
+
+    def run(self) -> None:  # noqa: D401 - Qt entry point
+        ok = self._engine.load_model()
+        if ok:
+            try:
+                # A tiny silent decode initialises the compute kernels.
+                self._engine.transcribe(np.zeros(8000, dtype=np.float32))
+            except Exception:  # pragma: no cover - warm-up is best effort
+                logger.debug("Model warm-up decode failed", exc_info=True)
+        self.ready.emit(ok)
+
+
 class VoxaApplication:
     """Owns the application state, audio pipeline and window."""
 
@@ -84,6 +111,9 @@ class VoxaApplication:
         self._engine: Optional[WhisperEngine] = None
         self._worker: Optional[TranscriptionWorker] = None
         self._whatsapp = WhatsAppLauncher()
+        self._warmup: Optional[ModelWarmupWorker] = None
+        self._pending_warmup = False
+        self._transcription_started: Optional[float] = None
 
         self._window: Optional[VoxaMainWindow] = None
         self._screen: Optional[MainScreen] = None
@@ -111,6 +141,8 @@ class VoxaApplication:
         self._screen.refresh_clicked.connect(self._refresh_devices)
         self._screen.monitor_toggled.connect(self._on_monitor_toggled)
         self._screen.record_clicked.connect(self.toggle_recording)
+        self._screen.fast_mode_toggled.connect(self._on_fast_mode_toggled)
+        self._screen.set_fast_mode(bool(self._settings.get("fast_mode", True)))
 
         # Editor feedback
         self._screen.editor.text_copied.connect(
@@ -137,6 +169,9 @@ class VoxaApplication:
 
         self._screen.set_state(VoxaState.IDLE)
         self._window.show()
+
+        # Hide the first-use model load behind the window appearing.
+        self._start_model_warmup()
 
         logger.info("VOXA ready (state=%s, hotkey=%s)",
                     self._state.current_state.name,
@@ -335,6 +370,7 @@ class VoxaApplication:
         """Run Whisper in a background thread."""
         engine = self._get_engine()
 
+        self._transcription_started = time.perf_counter()
         worker = TranscriptionWorker(engine, audio)
         self._worker = worker
         worker.completed.connect(self._on_transcription_finished)
@@ -351,13 +387,80 @@ class VoxaApplication:
     def _get_engine(self) -> WhisperEngine:
         """Create the Whisper engine from settings (lazily)."""
         if self._engine is None:
+            language = self._settings.get("language", "en")
+            fast_mode = bool(self._settings.get("fast_mode", True))
+            model_size = select_model(
+                self._settings.get("model", "small"),
+                language,
+                fast_mode,
+            )
             self._engine = WhisperEngine(
-                model_size=self._settings.get("model", "small"),
+                model_size=model_size,
                 device=self._settings.get("device", "cpu"),
                 compute_type=self._settings.get("compute_type", "int8"),
-                language=self._settings.get("language", "en"),
+                language=language,
+                beam_size=int(self._settings.get("beam_size", 1)),
+            )
+            logger.info(
+                "Using Whisper model '%s' (fast_mode=%s, beam_size=%s)",
+                model_size,
+                fast_mode,
+                self._engine.beam_size,
             )
         return self._engine
+
+    def _start_model_warmup(self) -> None:
+        """Preload the speech model without blocking the window."""
+        if self._shutting_down:
+            return
+        if self._warmup is not None:
+            self._pending_warmup = True
+            return
+
+        worker = ModelWarmupWorker(self._get_engine())
+        self._warmup = worker
+        worker.ready.connect(self._on_warmup_ready)
+        worker.finished.connect(lambda w=worker: self._on_warmup_finished(w))
+        worker.start()
+
+    def _on_warmup_ready(self, ok: bool) -> None:
+        if ok:
+            logger.info("Speech model preloaded and ready")
+        else:
+            logger.warning(
+                "Speech model could not be preloaded; it will load on first use"
+            )
+
+    def _on_warmup_finished(self, worker) -> None:
+        if worker is self._warmup:
+            self._warmup = None
+        worker.deleteLater()
+
+        if self._pending_warmup:
+            self._pending_warmup = False
+            self._start_model_warmup()
+
+    def _on_fast_mode_toggled(self, enabled: bool) -> None:
+        """Switch between the fast and accurate model for the next recording."""
+        self._settings["fast_mode"] = bool(enabled)
+        try:
+            save_settings(self._settings)
+        except Exception:
+            pass
+
+        # Drop the current model; the next transcription (or the warm-up
+        # below) loads the one that matches the new mode.
+        self._engine = None
+        if self._warmup is not None:
+            self._pending_warmup = True
+        else:
+            self._start_model_warmup()
+
+        mode = "on" if enabled else "off"
+        self._window.update_status(
+            f"Fast mode {mode} — the new speech model is loading"
+        )
+        logger.info("Fast mode %s", mode)
 
     def _on_transcription_finished(self, result: TranscriptionResult) -> None:
         """Display a finished transcription."""
@@ -389,12 +492,23 @@ class VoxaApplication:
             self._state.set_state(VoxaState.DRAFT_READY)
 
         self._screen.editor.text_edit.setFocus()
-        self._window.update_status(
-            "Transcription ready — review and edit, then copy or prepare for WhatsApp"
-        )
+
+        elapsed = None
+        if self._transcription_started is not None:
+            elapsed = time.perf_counter() - self._transcription_started
+            self._transcription_started = None
+
+        if elapsed is not None:
+            self._window.update_status(
+                f"Transcription ready in {elapsed:.1f}s — review and edit"
+            )
+        else:
+            self._window.update_status(
+                "Transcription ready — review and edit, then open WhatsApp"
+            )
         logger.info(
-            "Transcription ready (%d chars, %.1fs audio)",
-            len(text), result.duration or 0.0,
+            "Transcription ready (%d chars, %.1fs audio, %.2fs total)",
+            len(text), result.duration or 0.0, elapsed or 0.0,
         )
 
     # ------------------------------------------------------------------
@@ -438,7 +552,7 @@ class VoxaApplication:
 
         dialog = WhatsAppPreviewDialog(
             text,
-            prefer_desktop=bool(self._settings.get("whatsapp_prefer_desktop", True)),
+            prefer_desktop=True,
             parent=self._window,
         )
 
@@ -448,12 +562,6 @@ class VoxaApplication:
             return
 
         preference = dialog.prefer_desktop()
-        if preference != self._settings.get("whatsapp_prefer_desktop"):
-            self._settings["whatsapp_prefer_desktop"] = preference
-            try:
-                save_settings(self._settings)
-            except Exception:
-                pass
 
         if dialog.copy_only():
             QApplication.clipboard().setText(text)
@@ -536,6 +644,14 @@ class VoxaApplication:
         self._shutting_down = True
 
         self._level_timer.stop()
+
+        warmup = self._warmup
+        if warmup is not None and warmup.isRunning():
+            if not warmup.wait(8000):
+                logger.warning("Model warm-up still running at shutdown; stopping it")
+                warmup.terminate()
+                warmup.wait(2000)
+        self._warmup = None
 
         try:
             self._recorder.cleanup()
