@@ -12,7 +12,11 @@ stays in control.
 
 - **Global hotkey** — `Ctrl+Shift+V` starts and stops recording from any app.
 - **Local speech recognition** — [Faster-Whisper](https://github.com/SYSTRAN/faster-whisper)
-  (`small`, CPU, `int8`) with voice-activity detection; audio never leaves the machine.
+  with voice-activity detection; audio never leaves the machine.
+- **Low latency** — the model is preloaded at startup, decoding is greedy with
+  no timestamps, and **Fast mode** (on by default) uses `base.en` for English,
+  which is roughly 2-3x faster than `small`. Turn Fast mode off for maximum
+  accuracy.
 - **Microphone picker and live level meter** — choose a device and confirm it
   works (the "Test mic" button) before recording.
 - **Robust capture** — opens the device at its native sample rate/channel
@@ -45,8 +49,9 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-The first transcription downloads the Faster-Whisper `small` model (about
-500 MB) and caches it locally.
+The first run downloads the Fast mode model (`base.en`, about 150 MB). If you
+turn Fast mode off, VOXA downloads the configured `small` model (about 500 MB)
+instead. Models are cached locally after the first download.
 
 ## Usage
 
@@ -56,17 +61,19 @@ python app.py
 
 1. Select your microphone in the **Microphone** dropdown.
 2. Click **Test mic** and speak — the **Input level** bar should move.
-3. Press `Ctrl+Shift+V` (or the big button) to start recording.
-4. Press `Ctrl+Shift+V` again to stop and transcribe.
-5. Review and edit the text, then click **Open in WhatsApp…**.
-6. Check the preview, optionally enter a recipient with country code
+3. Leave **Fast mode** ticked for quick transcription, or untick it if you
+   need maximum accuracy.
+4. Press `Ctrl+Shift+V` (or the big button) to start recording.
+5. Press `Ctrl+Shift+V` again to stop and transcribe.
+6. Review and edit the text, then click **Open in WhatsApp…**.
+7. Check the preview, optionally enter a recipient with country code
    (for example `919876543210`), and choose **Open WhatsApp**.
 
 WhatsApp opens with your text in the message box. Choose the chat if you left
-the recipient empty, then press **Send** inside WhatsApp yourself. VOXA checks
-whether WhatsApp Desktop is installed; if it is not, it opens WhatsApp Web in
-your browser. If neither can be opened, the text is copied to the clipboard
-instead.
+the recipient empty, then press **Send** inside WhatsApp yourself. VOXA tries
+the WhatsApp Desktop app first — including the Microsoft Store version — and
+falls back to WhatsApp Web in your browser without showing a Windows app
+prompt. If neither can be opened, the text is copied to the clipboard.
 
 If another application already owns `Ctrl+Shift+V`, VOXA reports it and the
 on-screen button still works.
@@ -127,6 +134,7 @@ approval dialog, and the main window.
 | Silent recording | Windows Settings → Privacy → Microphone, and the device's mute/level in Sound settings. |
 | Could not open microphone | Close apps holding the device exclusively, then **Refresh** the device list. |
 | WhatsApp does not open | Install WhatsApp Desktop, or leave the desktop checkbox off to use WhatsApp Web. The text is copied to the clipboard as a fallback. |
+| WhatsApp Web opens instead of the app | The desktop hand-off failed. Check that WhatsApp Desktop launches normally, then try again with the desktop checkbox ticked. |
 | Recipient is ignored | Enter the full international number, including the country code, with digits only or a leading `+`. |
 
 ## License

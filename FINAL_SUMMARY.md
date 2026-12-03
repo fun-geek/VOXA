@@ -12,7 +12,7 @@ VOXA - Voice-to-WhatsApp Assistant is fully complete with all 7 phases delivered
 
 ## Key Features
 - **Global hotkey**: `Ctrl+Shift+V` to start/stop recording
-- **Speech recognition**: Faster-Whisper small model on CPU (int8 compute)
+- **Speech recognition**: Faster-Whisper on CPU (int8), preloaded at startup; Fast mode (`base.en`) by default with optional `small` for maximum accuracy
 - **State machine**: IDLE → RECORDING → PROCESSING → DRAFT_READY → EDITING (36 transitions validated)
 - **Editor**: Notepad-style interface with undo/redo, copy, clear, and WhatsApp preview/hand-off
 - **Settings**: Persisted to `%APPDATA%\VOXA\settings.json`

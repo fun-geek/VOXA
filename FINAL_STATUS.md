@@ -26,15 +26,27 @@ The window opens in the **Idle** state and registers the global shortcut
 
 - The approval dialog shows the exact message and an optional recipient field
   (international format, e.g. `919876543210`).
-- **Open WhatsApp** first tries the WhatsApp Desktop app (`whatsapp://send`).
-  VOXA checks that the protocol handler is actually registered, so a leftover
-  key from an uninstalled app cannot trigger the Windows "choose an app"
-  dialog. Otherwise it opens WhatsApp Web
-  (`https://web.whatsapp.com/send`) in the default browser.
+- **Open WhatsApp** first tries the WhatsApp Desktop app (`whatsapp://send`),
+  including the Microsoft Store build, using a UI-free Windows shell call.
+  If no handler can open it, VOXA falls back to WhatsApp Web
+  (`https://web.whatsapp.com/send`) without showing the Windows "choose an
+  app" dialog.
 - If both fail, the text is copied to the clipboard and the draft stays
   editable.
 - There is no automation of the WhatsApp UI, no stored credentials and no
   code path that submits a message.
+
+## Latency
+
+- The speech model is preloaded in the background when the window opens, so
+  the first recording does not pay the model-load cost.
+- Decoding uses `beam_size=1`, `best_of=1` and no timestamps.
+- **Fast mode** (default on) uses `base.en` for English. On this machine a
+  7.5 s clip decoded in about **1.1 s** after warm-up, versus about **4.2 s**
+  with `small`; the transcript was identical for the test clip.
+- Untick **Fast mode** to use the configured model (`small` by default) when
+  accuracy matters more than speed.
+- The status bar reports the measured time: "Transcription ready in X.Xs".
 
 ## What was actually broken (and fixed)
 
@@ -63,7 +75,7 @@ returns all zeros, while the *Microphone Array* (device 1) works. Use
 
 ## Verification
 
-- `python -m pytest -q` → **119 passed**
+- `python -m pytest -q` → **131 passed**
 - Real global hotkey: `WM_HOTKEY` → `RECORDING` → `PROCESSING` confirmed.
 - Real speech clip transcribed correctly:
   `"Hello, this is a test of the VOXA voice to text assistant. Please transcribe this sentence."`
