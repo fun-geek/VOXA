@@ -61,6 +61,14 @@ _ALLOWED_TRANSITIONS = {
     (VoxaState.EDITING, VoxaState.IDLE),          # discard edits
     (VoxaState.RECIPIENT_SELECTED, VoxaState.DRAFT_READY),
     (VoxaState.SENT, VoxaState.IDLE),             # start a new session
+    (VoxaState.WHATSAPP_READY, VoxaState.IDLE),   # start a new session
+
+    # The approval dialog can be cancelled or the hand-off can fail; in
+    # both cases the draft must remain editable.
+    (VoxaState.PREVIEW, VoxaState.IDLE),
+    (VoxaState.APPROVED, VoxaState.DRAFT_READY),
+    (VoxaState.APPROVED, VoxaState.IDLE),
+    (VoxaState.RECIPIENT_SELECTED, VoxaState.IDLE),
 
     # Recording again replaces the current draft.
     (VoxaState.DRAFT_READY, VoxaState.RECORDING),
