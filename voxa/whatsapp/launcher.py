@@ -135,6 +135,29 @@ def _open_desktop_uri(uri: str) -> None:
     starter(uri)
 
 
+def is_desktop_available() -> bool:
+    """Return True when Windows has a working ``whatsapp://`` handler.
+
+    A leftover protocol key with no command (for example after uninstalling
+    WhatsApp Desktop) would otherwise make Windows show its "choose an app"
+    dialog instead of falling back to WhatsApp Web.
+    """
+    if os.name != "nt":
+        return False
+
+    try:
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_CLASSES_ROOT, r"whatsapp\shell\open\command"
+        ) as key:
+            command, _ = winreg.QueryValueEx(key, "")
+    except OSError:
+        return False
+
+    return bool(command and command.strip())
+
+
 def _open_web_url(url: str) -> bool:
     """Open ``url`` in the user's default browser."""
     return bool(webbrowser.open(url, new=2))
@@ -153,10 +176,12 @@ class WhatsAppLauncher:
         prefer_desktop: bool = True,
         desktop_opener: Optional[Callable[[str], None]] = None,
         web_opener: Optional[Callable[[str], bool]] = None,
+        desktop_available: Optional[Callable[[], bool]] = None,
     ) -> None:
         self._prefer_desktop = prefer_desktop
         self._desktop_opener = desktop_opener or _open_desktop_uri
         self._web_opener = web_opener or _open_web_url
+        self._desktop_available = desktop_available or is_desktop_available
 
     def open(
         self,
@@ -198,6 +223,13 @@ class WhatsAppLauncher:
         web_url = build_whatsapp_web_url(text, digits or None)
 
         use_desktop = self._prefer_desktop if prefer_desktop is None else prefer_desktop
+
+        if use_desktop and not self._desktop_available():
+            logger.info(
+                "WhatsApp Desktop is not registered on this system; "
+                "using WhatsApp Web"
+            )
+            use_desktop = False
 
         if use_desktop:
             try:

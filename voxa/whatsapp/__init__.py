@@ -10,6 +10,7 @@ from .launcher import (
     WhatsAppLauncher,
     build_whatsapp_uri,
     build_whatsapp_web_url,
+    is_desktop_available,
     normalize_phone,
 )
 
@@ -18,5 +19,6 @@ __all__ = [
     "WhatsAppLauncher",
     "build_whatsapp_uri",
     "build_whatsapp_web_url",
+    "is_desktop_available",
     "normalize_phone",
 ]
