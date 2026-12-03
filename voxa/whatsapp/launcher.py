@@ -12,6 +12,8 @@ that submits a message, and it never reads WhatsApp credentials or chats.
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.wintypes as wintypes
 import logging
 import os
 import urllib.parse
@@ -30,6 +32,32 @@ MAX_PHONE_DIGITS = 15
 
 DESKTOP_SCHEME = "whatsapp://send"
 WEB_URL = "https://web.whatsapp.com/send"
+
+# ShellExecuteEx flags/constants.
+_SEE_MASK_FLAG_NO_UI = 0x00000400
+_SW_SHOWNORMAL = 1
+
+
+class _SHELLEXECUTEINFOW(ctypes.Structure):
+    """Minimal SHELLEXECUTEINFOW for a UI-free protocol launch."""
+
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("fMask", wintypes.DWORD),
+        ("hwnd", wintypes.HWND),
+        ("lpVerb", wintypes.LPCWSTR),
+        ("lpFile", wintypes.LPCWSTR),
+        ("lpParameters", wintypes.LPCWSTR),
+        ("lpDirectory", wintypes.LPCWSTR),
+        ("nShow", ctypes.c_int),
+        ("hInstApp", wintypes.HINSTANCE),
+        ("lpIDList", ctypes.c_void_p),
+        ("lpClass", wintypes.LPCWSTR),
+        ("hkeyClass", wintypes.HANDLE),
+        ("dwHotKey", wintypes.DWORD),
+        ("hIcon", wintypes.HANDLE),
+        ("hProcess", wintypes.HANDLE),
+    ]
 
 
 def normalize_phone(raw: Optional[str]) -> str:
@@ -124,38 +152,31 @@ class LaunchResult:
 
 
 def _open_desktop_uri(uri: str) -> None:
-    """Hand a ``whatsapp://`` URI to Windows.
+    """Hand a ``whatsapp://`` URI to Windows without showing error dialogs.
 
-    ``os.startfile`` raises ``OSError`` when no application is registered for
-    the scheme, which the caller treats as "use WhatsApp Web instead".
+    ``ShellExecuteExW`` with ``SEE_MASK_FLAG_NO_UI`` handles both classic
+    Win32 installs and Microsoft Store packages (which register the protocol
+    in their AppX manifest instead of ``shell\\open\\command``).  If nothing
+    can handle the link it raises ``OSError`` so the caller can fall back to
+    WhatsApp Web instead of showing Windows' "choose an app" prompt.
     """
-    starter = getattr(os, "startfile", None)
-    if starter is None:  # pragma: no cover - only on non-Windows platforms
+    if os.name != "nt":  # pragma: no cover - only on non-Windows platforms
         raise OSError("This platform has no application URI handler")
-    starter(uri)
 
+    info = _SHELLEXECUTEINFOW()
+    info.cbSize = ctypes.sizeof(info)
+    info.fMask = _SEE_MASK_FLAG_NO_UI
+    info.lpVerb = "open"
+    info.lpFile = uri
+    info.nShow = _SW_SHOWNORMAL
 
-def is_desktop_available() -> bool:
-    """Return True when Windows has a working ``whatsapp://`` handler.
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(_SHELLEXECUTEINFOW)]
+    shell32.ShellExecuteExW.restype = wintypes.BOOL
 
-    A leftover protocol key with no command (for example after uninstalling
-    WhatsApp Desktop) would otherwise make Windows show its "choose an app"
-    dialog instead of falling back to WhatsApp Web.
-    """
-    if os.name != "nt":
-        return False
-
-    try:
-        import winreg
-
-        with winreg.OpenKey(
-            winreg.HKEY_CLASSES_ROOT, r"whatsapp\shell\open\command"
-        ) as key:
-            command, _ = winreg.QueryValueEx(key, "")
-    except OSError:
-        return False
-
-    return bool(command and command.strip())
+    if not shell32.ShellExecuteExW(ctypes.byref(info)):
+        code = ctypes.get_last_error()
+        raise OSError(code, "Windows could not open the WhatsApp link")
 
 
 def _open_web_url(url: str) -> bool:
@@ -176,12 +197,10 @@ class WhatsAppLauncher:
         prefer_desktop: bool = True,
         desktop_opener: Optional[Callable[[str], None]] = None,
         web_opener: Optional[Callable[[str], bool]] = None,
-        desktop_available: Optional[Callable[[], bool]] = None,
     ) -> None:
         self._prefer_desktop = prefer_desktop
         self._desktop_opener = desktop_opener or _open_desktop_uri
         self._web_opener = web_opener or _open_web_url
-        self._desktop_available = desktop_available or is_desktop_available
 
     def open(
         self,
@@ -223,13 +242,6 @@ class WhatsAppLauncher:
         web_url = build_whatsapp_web_url(text, digits or None)
 
         use_desktop = self._prefer_desktop if prefer_desktop is None else prefer_desktop
-
-        if use_desktop and not self._desktop_available():
-            logger.info(
-                "WhatsApp Desktop is not registered on this system; "
-                "using WhatsApp Web"
-            )
-            use_desktop = False
 
         if use_desktop:
             try:
