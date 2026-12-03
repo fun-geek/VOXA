@@ -20,8 +20,11 @@ stays in control.
   quiet speech.
 - **Notepad-style editor** — original and cleaned transcript side by side,
   plus Copy, Clear, Undo and Redo.
+- **WhatsApp hand-off** — review the draft, optionally add a recipient, then
+  open it in the WhatsApp Desktop app or WhatsApp Web with the text already
+  in the message box. VOXA never presses Send.
 - **Validated state machine** — `IDLE → RECORDING → PROCESSING → DRAFT_READY`,
-  with safe cancel/retry paths.
+  with safe cancel/retry and approval paths.
 - **Dark PySide6 interface**, settings persisted to `%APPDATA%\VOXA\settings.json`.
 
 ## Requirements
@@ -55,7 +58,14 @@ python app.py
 2. Click **Test mic** and speak — the **Input level** bar should move.
 3. Press `Ctrl+Shift+V` (or the big button) to start recording.
 4. Press `Ctrl+Shift+V` again to stop and transcribe.
-5. Review and edit the text, then **Copy** it or **Prepare WhatsApp**.
+5. Review and edit the text, then click **Open in WhatsApp…**.
+6. Check the preview, optionally enter a recipient with country code
+   (for example `919876543210`), and choose **Open WhatsApp**.
+
+WhatsApp opens with your text in the message box. Choose the chat if you left
+the recipient empty, then press **Send** inside WhatsApp yourself. If WhatsApp
+Desktop is not installed, VOXA opens WhatsApp Web in your browser. If neither
+can be opened, the text is copied to the clipboard instead.
 
 If another application already owns `Ctrl+Shift+V`, VOXA reports it and the
 on-screen button still works.
@@ -77,10 +87,13 @@ voxa/
     shortcut_manager.py    Global Ctrl+Shift+V via WM_HOTKEY
   editor/
     draft_manager.py       Draft text, undo/redo history
+  whatsapp/
+    launcher.py            WhatsApp Desktop / Web hand-off (never sends)
   ui/
     main_window.py         Dark main window, menus and status bar
     main_screen.py         Workspace: mic picker, level meter, record button
     editor_screen.py       Notepad-style transcription editor
+    whatsapp_dialog.py     Approval preview before opening WhatsApp
 diagnostics/               Manual troubleshooting scripts (not pytest tests)
 ```
 
@@ -91,13 +104,17 @@ python -m pytest -q
 ```
 
 The suite covers the state machine, settings, hotkey message parsing and
-dispatch, audio resampling, and the main window.
+dispatch, audio resampling, the WhatsApp URL/phone hand-off logic, the
+approval dialog, and the main window.
 
 ## Privacy and security
 
 - Audio is recorded only after an explicit hotkey press or button click.
 - Transcription runs locally; no audio or text is uploaded.
-- No message is ever sent automatically.
+- Opening WhatsApp is explicit: VOXA shows a preview, then hands the text to
+  the WhatsApp Desktop app or WhatsApp Web. It never presses Send and never
+  automates the WhatsApp UI.
+- VOXA does not store WhatsApp credentials, session tokens or chat history.
 - Temporary files live under `%APPDATA%\VOXA\temp` and are removed on exit.
 
 ## Troubleshooting
@@ -108,6 +125,8 @@ dispatch, audio resampling, and the main window.
 | "No speech detected" | Use **Test mic**; pick a device whose level bar moves. |
 | Silent recording | Windows Settings → Privacy → Microphone, and the device's mute/level in Sound settings. |
 | Could not open microphone | Close apps holding the device exclusively, then **Refresh** the device list. |
+| WhatsApp does not open | Install WhatsApp Desktop, or leave the desktop checkbox off to use WhatsApp Web. The text is copied to the clipboard as a fallback. |
+| Recipient is ignored | Enter the full international number, including the country code, with digits only or a leading `+`. |
 
 ## License
 

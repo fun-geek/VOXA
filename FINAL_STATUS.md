@@ -18,8 +18,21 @@ The window opens in the **Idle** state and registers the global shortcut
 3. Press **Ctrl+Shift+V** anywhere (or click the big button) to start recording.
 4. Press **Ctrl+Shift+V** again to stop. Audio is transcribed locally with
    Faster-Whisper (no upload).
-5. The cleaned text appears in the notepad-style editor. Edit, **Copy**, or
-   **Prepare WhatsApp**. VOXA never sends a message by itself.
+5. The cleaned text appears in the notepad-style editor. Edit it, then click
+   **Open in WhatsApp…** to review and prefill it in WhatsApp (Desktop or
+   Web). VOXA never sends a message by itself — you press Send in WhatsApp.
+
+## WhatsApp hand-off
+
+- The approval dialog shows the exact message and an optional recipient field
+  (international format, e.g. `919876543210`).
+- **Open WhatsApp** first tries the WhatsApp Desktop app (`whatsapp://send`).
+  If it is not installed, VOXA opens WhatsApp Web
+  (`https://web.whatsapp.com/send`) in the default browser.
+- If both fail, the text is copied to the clipboard and the draft stays
+  editable.
+- There is no automation of the WhatsApp UI, no stored credentials and no
+  code path that submits a message.
 
 ## What was actually broken (and fixed)
 
@@ -48,7 +61,7 @@ returns all zeros, while the *Microphone Array* (device 1) works. Use
 
 ## Verification
 
-- `python -m pytest -q` → **82 passed**
+- `python -m pytest -q` → **119 passed**
 - Real global hotkey: `WM_HOTKEY` → `RECORDING` → `PROCESSING` confirmed.
 - Real speech clip transcribed correctly:
   `"Hello, this is a test of the VOXA voice to text assistant. Please transcribe this sentence."`
