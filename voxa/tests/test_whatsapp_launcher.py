@@ -88,7 +88,7 @@ class TestWhatsAppLauncher:
     """The launcher opens WhatsApp but must never send anything."""
 
     @staticmethod
-    def _launcher(prefer_desktop=True, desktop=None, web=None):
+    def _launcher(prefer_desktop=True, desktop=None, web=None, available=True):
         calls = {"desktop": [], "web": []}
 
         def desktop_opener(uri):
@@ -105,6 +105,7 @@ class TestWhatsAppLauncher:
                 prefer_desktop=prefer_desktop,
                 desktop_opener=desktop_opener,
                 web_opener=web_opener,
+                desktop_available=lambda: available,
             ),
             calls,
         )
@@ -148,6 +149,15 @@ class TestWhatsAppLauncher:
         assert len(calls["desktop"]) == 1
         assert len(calls["web"]) == 1
         assert "web.whatsapp.com" in calls["web"][0]
+
+    def test_unregistered_desktop_skips_the_handler(self) -> None:
+        """An empty whatsapp:// key must not trigger the Windows app picker."""
+        launcher, calls = self._launcher(available=False)
+        result = launcher.open("hello")
+        assert result.success is True
+        assert result.method == "web"
+        assert calls["desktop"] == []
+        assert len(calls["web"]) == 1
 
     def test_web_only_mode_skips_desktop(self) -> None:
         launcher, calls = self._launcher(prefer_desktop=False)

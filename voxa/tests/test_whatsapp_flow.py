@@ -85,7 +85,7 @@ class TestWhatsAppPreviewDialog:
     """The approval dialog previews text and validates the phone field."""
 
     def test_message_and_defaults(self, qt_app) -> None:
-        dialog = WhatsAppPreviewDialog("Hello there", prefer_desktop=True)
+        dialog = WhatsAppPreviewDialog("Hello there", prefer_desktop=True, desktop_available=True)
         try:
             assert dialog.message() == "Hello there"
             assert dialog.phone() == ""
@@ -95,7 +95,7 @@ class TestWhatsAppPreviewDialog:
             dialog.deleteLater()
 
     def test_copy_only_accepts_without_opening(self, qt_app) -> None:
-        dialog = WhatsAppPreviewDialog("Hello")
+        dialog = WhatsAppPreviewDialog("Hello", desktop_available=True)
         try:
             dialog._on_copy_only()
             assert dialog.result() == QDialog.Accepted
@@ -104,7 +104,7 @@ class TestWhatsAppPreviewDialog:
             dialog.deleteLater()
 
     def test_open_accepts_with_a_valid_number(self, qt_app) -> None:
-        dialog = WhatsAppPreviewDialog("Hello")
+        dialog = WhatsAppPreviewDialog("Hello", desktop_available=True)
         try:
             dialog._phone_edit.setText("+91 98765 43210")
             dialog._on_open()
@@ -124,7 +124,7 @@ class TestWhatsAppPreviewDialog:
             lambda *args, **kwargs: shown.append(args),
         )
 
-        dialog = WhatsAppPreviewDialog("Hello")
+        dialog = WhatsAppPreviewDialog("Hello", desktop_available=True)
         try:
             dialog._phone_edit.setText("not a phone")
             dialog._on_open()
@@ -134,11 +134,22 @@ class TestWhatsAppPreviewDialog:
             dialog.deleteLater()
 
     def test_desktop_preference_is_returned(self, qt_app) -> None:
-        dialog = WhatsAppPreviewDialog("Hello", prefer_desktop=False)
+        dialog = WhatsAppPreviewDialog(
+            "Hello", prefer_desktop=False, desktop_available=True
+        )
         try:
             assert dialog.prefer_desktop() is False
             dialog._desktop_check.setChecked(True)
             assert dialog.prefer_desktop() is True
+        finally:
+            dialog.deleteLater()
+
+    def test_missing_desktop_disables_the_checkbox(self, qt_app) -> None:
+        dialog = WhatsAppPreviewDialog("Hello", desktop_available=False)
+        try:
+            assert dialog.prefer_desktop() is False
+            assert dialog._desktop_check.isEnabled() is False
+            assert "Web" in dialog._desktop_check.text()
         finally:
             dialog.deleteLater()
 
