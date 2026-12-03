@@ -236,6 +236,13 @@ class VoxaApplication:
 
     def toggle_recording(self) -> None:
         """Start or stop recording — used by both the button and hotkey."""
+        if QApplication.activeModalWidget() is not None:
+            # A dialog (for example the WhatsApp approval preview) owns the
+            # interaction right now; the global hotkey must not start a
+            # recording behind it.
+            logger.debug("Ignoring recording toggle while a modal dialog is open")
+            return
+
         state = self._state.current_state
 
         if state == VoxaState.RECORDING:
