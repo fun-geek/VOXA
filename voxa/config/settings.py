@@ -22,7 +22,8 @@ DEFAULT_TEMP_DIR = "temp"
 DEFAULT_AUDIO_FORMAT = "wav"
 DEFAULT_AUDIO_SAMPLE_RATE = 16000
 DEFAULT_AUDIO_CHANNELS = 1
-DEFAULT_WHATSAPP_PREFER_DESKTOP = True
+DEFAULT_FAST_MODE = True
+DEFAULT_BEAM_SIZE = 1
 
 
 def get_config_path() -> Path:
@@ -92,7 +93,8 @@ def _get_defaults() -> dict:
         "audio_format": DEFAULT_AUDIO_FORMAT,
         "audio_sample_rate": DEFAULT_AUDIO_SAMPLE_RATE,
         "audio_channels": DEFAULT_AUDIO_CHANNELS,
-        "whatsapp_prefer_desktop": DEFAULT_WHATSAPP_PREFER_DESKTOP,
+        "fast_mode": DEFAULT_FAST_MODE,
+        "beam_size": DEFAULT_BEAM_SIZE,
     }
 
 
