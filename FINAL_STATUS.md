@@ -27,7 +27,9 @@ The window opens in the **Idle** state and registers the global shortcut
 - The approval dialog shows the exact message and an optional recipient field
   (international format, e.g. `919876543210`).
 - **Open WhatsApp** first tries the WhatsApp Desktop app (`whatsapp://send`).
-  If it is not installed, VOXA opens WhatsApp Web
+  VOXA checks that the protocol handler is actually registered, so a leftover
+  key from an uninstalled app cannot trigger the Windows "choose an app"
+  dialog. Otherwise it opens WhatsApp Web
   (`https://web.whatsapp.com/send`) in the default browser.
 - If both fail, the text is copied to the clipboard and the draft stays
   editable.

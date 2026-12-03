@@ -63,9 +63,10 @@ python app.py
    (for example `919876543210`), and choose **Open WhatsApp**.
 
 WhatsApp opens with your text in the message box. Choose the chat if you left
-the recipient empty, then press **Send** inside WhatsApp yourself. If WhatsApp
-Desktop is not installed, VOXA opens WhatsApp Web in your browser. If neither
-can be opened, the text is copied to the clipboard instead.
+the recipient empty, then press **Send** inside WhatsApp yourself. VOXA checks
+whether WhatsApp Desktop is installed; if it is not, it opens WhatsApp Web in
+your browser. If neither can be opened, the text is copied to the clipboard
+instead.
 
 If another application already owns `Ctrl+Shift+V`, VOXA reports it and the
 on-screen button still works.
