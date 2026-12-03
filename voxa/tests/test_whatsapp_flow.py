@@ -304,3 +304,21 @@ class TestControllerHandOff:
             ), "the text must still be available via the clipboard"
         finally:
             controller._window.deleteLater()
+
+    def test_hotkey_is_ignored_while_a_dialog_is_open(
+        self, qt_app, monkeypatch
+    ) -> None:
+        controller, _ = self._controller(qt_app)
+        try:
+            monkeypatch.setattr(
+                QApplication,
+                "activeModalWidget",
+                staticmethod(lambda: object()),
+            )
+
+            controller.toggle_recording()
+
+            assert controller._state.current_state == VoxaState.DRAFT_READY
+            assert controller._recorder.is_recording() is False
+        finally:
+            controller._window.deleteLater()
