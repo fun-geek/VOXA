@@ -10,7 +10,7 @@ Features:
 - Copy button.
 - Clear button.
 - Undo and redo.
-- Prepare WhatsApp button.
+- Open in WhatsApp button.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ class EditorScreen(QWidget):
     Features:
     - Large editable text area displaying the transcription.
     - Original and cleaned transcription labels.
-    - Buttons: Copy, Clear, Undo, Redo, Prepare WhatsApp.
+    - Buttons: Copy, Clear, Undo, Redo, Open in WhatsApp.
     - Undo/redo support via DraftManager.
     - Integration with the application state machine.
     """
@@ -47,6 +47,7 @@ class EditorScreen(QWidget):
     draft_ready = Signal()  # Emitted when draft is ready for preview
     text_copied = Signal()  # Emitted when text is copied to clipboard
     draft_cleared = Signal()  # Emitted when draft is cleared
+    whatsapp_requested = Signal(str)  # Approved text to hand off to WhatsApp
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -162,9 +163,12 @@ class EditorScreen(QWidget):
         self._btn_redo.setEnabled(False)
         button_layout.addWidget(self._btn_redo)
 
-        # Prepare WhatsApp button
-        self._btn_prepare = QPushButton("Prepare WhatsApp")
+        # Open in WhatsApp button
+        self._btn_prepare = QPushButton("Open in WhatsApp…")
         self._btn_prepare.setMinimumHeight(35)
+        self._btn_prepare.setToolTip(
+            "Review the text, then prefill it in WhatsApp — you press Send there"
+        )
         self._btn_prepare.setStyleSheet(
             "QPushButton { background-color: #0969da; color: white; font-weight: bold; }"
             "QPushButton:hover { background-color: #085acc; }"
@@ -229,23 +233,18 @@ class EditorScreen(QWidget):
             self._update_button_states()
 
     def _prepare_whatsapp(self) -> None:
-        """Prepare the message for WhatsApp."""
+        """Ask the application to review the text and open WhatsApp.
+
+        The editor does not talk to WhatsApp directly: the controller owns
+        the approval dialog, the state transitions and the OS hand-off.
+        """
         text = self.text_edit.toPlainText().strip()
         if not text:
-            QMessageBox.warning(self, "No Text", "There is no text to prepare.")
+            QMessageBox.warning(self, "Nothing to send", "There is no text to send.")
             return
 
-        # Emit signal with the approved message
-        # The main window will handle opening WhatsApp Web
-        text_preview = f"Recipient: TBD\nMessage: {text}\nCharacters: {len(text)}"
-        QMessageBox.information(
-            self,
-            "Message Prepared",
-            f"The following message is ready for WhatsApp:\n\n{text}\n\n"
-            f"Characters: {len(text)}\n\n"
-            f"Please select the recipient in the application."
-        )
-        logger.info(f"WhatsApp message prepared: {len(text)} characters")
+        logger.info("WhatsApp hand-off requested (%d characters)", len(text))
+        self.whatsapp_requested.emit(text)
 
     def _set_undo_state(self, enabled: bool) -> None:
         """Set the undo button state."""
