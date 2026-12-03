@@ -56,6 +56,12 @@ class TestDefaultSettings:
         defaults = _get_defaults()
         assert defaults["language"] == "en"
 
+    def test_low_latency_defaults(self) -> None:
+        """Fast mode and greedy decoding are on by default."""
+        defaults = _get_defaults()
+        assert defaults["fast_mode"] is True
+        assert defaults["beam_size"] == 1
+
 
 class TestLoadSettings:
     """Tests for loading settings from configuration file."""
