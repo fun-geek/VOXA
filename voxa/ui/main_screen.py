@@ -19,6 +19,7 @@ from typing import Iterable, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -41,6 +42,7 @@ class MainScreen(QWidget):
     monitor_toggled = Signal(bool)
     device_changed = Signal(object)   # int device index, or None for default
     refresh_clicked = Signal()
+    fast_mode_toggled = Signal(bool)
 
     # Colours for the record button in each state
     _COLOR_RECORD = "#2e7d32"
@@ -151,6 +153,19 @@ class MainScreen(QWidget):
         self.record_btn.clicked.connect(self.record_clicked.emit)
         layout.addWidget(self.record_btn)
 
+        # --- Speed / quality -------------------------------------------
+        options_row = QHBoxLayout()
+        self.fast_mode_check = QCheckBox("Fast mode — quicker transcription")
+        self.fast_mode_check.setToolTip(
+            "Uses the smaller base.en model: about 2-3x faster, slightly less "
+            "accurate on difficult audio. Turn it off to use the configured "
+            "model for maximum accuracy."
+        )
+        self.fast_mode_check.toggled.connect(self.fast_mode_toggled.emit)
+        options_row.addWidget(self.fast_mode_check)
+        options_row.addStretch(1)
+        layout.addLayout(options_row)
+
         # --- Editor -----------------------------------------------------
         self.editor = EditorScreen()
         layout.addWidget(self.editor, 1)
@@ -210,6 +225,17 @@ class MainScreen(QWidget):
             self.record_btn.setEnabled(True)
 
         self._apply_record_button_style()
+
+        # The model can only be swapped between recordings.
+        self.fast_mode_check.setEnabled(
+            state not in (VoxaState.RECORDING, VoxaState.PROCESSING)
+        )
+
+    def set_fast_mode(self, enabled: bool) -> None:
+        """Reflect the saved fast-mode preference without re-emitting."""
+        self.fast_mode_check.blockSignals(True)
+        self.fast_mode_check.setChecked(bool(enabled))
+        self.fast_mode_check.blockSignals(False)
 
     def set_level(self, rms: float) -> None:
         """Update the level meter from an RMS value in the 0.0-1.0 range."""
