@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from voxa.whatsapp.launcher import normalize_phone
+from voxa.whatsapp.launcher import is_desktop_available, normalize_phone
 
 
 class WhatsAppPreviewDialog(QDialog):
@@ -32,12 +32,16 @@ class WhatsAppPreviewDialog(QDialog):
         *,
         phone: str = "",
         prefer_desktop: bool = True,
+        desktop_available: bool | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
 
         self._message = message
         self._copy_only = False
+        if desktop_available is None:
+            desktop_available = is_desktop_available()
+        self._desktop_available = desktop_available
 
         self.setWindowTitle("Open in WhatsApp")
         self.setModal(True)
@@ -117,10 +121,20 @@ class WhatsAppPreviewDialog(QDialog):
 
         # --- Desktop preference ----------------------------------------
         self._desktop_check = QCheckBox("Open the WhatsApp Desktop app")
-        self._desktop_check.setChecked(prefer_desktop)
-        self._desktop_check.setToolTip(
-            "If WhatsApp Desktop is not installed, VOXA opens WhatsApp Web instead."
-        )
+        self._desktop_check.setChecked(prefer_desktop and self._desktop_available)
+        self._desktop_check.setEnabled(self._desktop_available)
+        if self._desktop_available:
+            self._desktop_check.setToolTip(
+                "If WhatsApp Desktop is not installed, VOXA opens WhatsApp Web instead."
+            )
+        else:
+            self._desktop_check.setText(
+                "WhatsApp Desktop not detected — WhatsApp Web will open"
+            )
+            self._desktop_check.setToolTip(
+                "Install WhatsApp Desktop to use the app; for now the hand-off "
+                "opens WhatsApp Web."
+            )
         layout.addWidget(self._desktop_check)
 
         # --- Buttons ----------------------------------------------------
